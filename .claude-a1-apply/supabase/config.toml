@@ -1,0 +1,109 @@
+# Cấu hình Supabase CLI (tối thiểu) cho project Facebook Manager.
+#
+# File này tồn tại chủ yếu để khai báo `verify_jwt` cho Edge Function.
+# Các section khác (db/api/storage/...) dùng giá trị mặc định của CLI.
+
+project_id = "facebook-manager"
+
+# ------------------------------------------------------------------
+# verify-license
+# ------------------------------------------------------------------
+# verify_jwt = false là BẮT BUỘC ở đây, KHÔNG có nghĩa là bỏ xác thực JWT.
+#
+# Lý do:
+#   - Chrome Extension (MV3) gọi function kèm header Authorization + apikey
+#     => trình duyệt gửi preflight OPTIONS (không kèm Authorization).
+#   - Nếu verify_jwt = true, Supabase Relay tự chặn MỌI request thiếu JWT hợp lệ,
+#     KỂ CẢ OPTIONS preflight => CORS fail, extension không gọi được.
+#   - Với verify_jwt = false, request tới được handler; function TỰ verify JWT
+#     bằng auth.getUser(token) (server-side, dùng service_role) và tự trả CORS.
+#
+# => Identity vẫn luôn lấy từ JWT thật, không tin dữ liệu client gửi lên.
+[functions.verify-license]
+verify_jwt = false
+
+# ------------------------------------------------------------------
+# register-device (BƯỚC 5)
+# ------------------------------------------------------------------
+# Cùng lý do với verify-license: Chrome Extension (MV3) gửi preflight OPTIONS
+# không kèm Authorization, nên phải để verify_jwt = false và cho function TỰ
+# verify JWT bằng auth.getUser(token). Identity vẫn luôn lấy từ JWT thật; client
+# chỉ gửi `installation_id` (không phải danh tính).
+[functions.register-device]
+verify_jwt = false
+
+# BƯỚC 6 — session-heartbeat: function TỰ verify JWT (auth.getUser) để đọc
+# claim session_id làm jti, giống register-device. verify_jwt=false chỉ tắt
+# kiểm tra của gateway, KHÔNG phải bỏ xác thực.
+[functions.session-heartbeat]
+verify_jwt = false
+
+# ------------------------------------------------------------------
+# BƯỚC 7D — list-my-sessions
+# ------------------------------------------------------------------
+# Cho user đang đăng nhập đọc danh sách PHIÊN của chính license của họ (Settings).
+# Không phải admin function: chỉ cần JWT hợp lệ + profile active.
+# verify_jwt = false vì lý do CORS/preflight như trên (OPTIONS không kèm
+# Authorization). Function TỰ verify JWT bằng auth.getUser() và resolve
+# license_id TỪ profiles (server-side) — không tin user_id/license_id từ body.
+# Không trả jti / token / ip / user_agent.
+
+[functions.list-my-sessions]
+verify_jwt = false
+
+# ------------------------------------------------------------------
+# BƯỚC 7A — Admin Edge Functions
+# ------------------------------------------------------------------
+# verify_jwt = false vì cùng lý do CORS/preflight như trên (OPTIONS không kèm
+# Authorization). KHÔNG có nghĩa là bỏ xác thực: mọi function admin đi qua
+# requireAdmin() trong _shared/admin.ts — verify JWT bằng auth.getUser() rồi
+# đọc profiles.role TỪ DATABASE (server-side). Không phải admin → 403.
+# Không function nào tin role/user_id/license_id do client gửi.
+
+[functions.create-user]
+verify_jwt = false
+
+[functions.create-license]
+verify_jwt = false
+
+[functions.assign-license]
+verify_jwt = false
+
+[functions.update-license]
+verify_jwt = false
+
+[functions.revoke-device]
+verify_jwt = false
+
+[functions.list-users]
+verify_jwt = false
+
+[functions.list-devices]
+verify_jwt = false
+
+# ------------------------------------------------------------------
+# BƯỚC 7E — logout-session / revoke-other-sessions
+# ------------------------------------------------------------------
+# Cùng lý do CORS/preflight như các function user-facing khác: gateway KHÔNG
+# verify JWT (OPTIONS không kèm Authorization), function TỰ verify bằng
+# auth.getUser(token). Identity luôn lấy từ JWT; `installationId` trong body
+# chỉ dùng để định vị device THUỘC license resolve được từ JWT đó.
+[functions.logout-session]
+verify_jwt = false
+
+[functions.revoke-other-sessions]
+verify_jwt = false
+
+# ------------------------------------------------------------------
+# BƯỚC 8 — list-machines / revoke-machine (Machine layer)
+# ------------------------------------------------------------------
+# list-machines: user-facing (extension gọi để user chọn Machine). verify_jwt=false
+#   vì CORS/preflight — function TỰ verify JWT (auth.getUser), chỉ trả Machine
+#   thuộc license resolve từ JWT.
+# revoke-machine: admin-only (serveAdmin tự verify role). verify_jwt=false nhất
+#   quán với các admin function khác (OPTIONS preflight không kèm Authorization).
+[functions.list-machines]
+verify_jwt = false
+
+[functions.revoke-machine]
+verify_jwt = false

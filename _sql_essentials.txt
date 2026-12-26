@@ -1,0 +1,99 @@
+license_schema.sql | create type public.profile_status as enum ('active', 'disabled');
+license_schema.sql | create type public.license_status as enum ('active', 'disabled', 'expired', 'revoked');
+license_schema.sql | create type public.device_limit_mode as enum (
+license_schema.sql |   'one_machine',
+license_schema.sql |   'one_machine_multi_browser',
+license_schema.sql | create table public.licenses (
+license_schema.sql |   id                uuid        primary key default gen_random_uuid(),
+license_schema.sql |   device_limit_mode public.device_limit_mode not null default 'one_machine',
+license_schema.sql |   max_devices       integer     not null default 1,
+license_schema.sql |   constraint licenses_key_unique       unique (key),
+license_schema.sql |   constraint licenses_max_devices_pos  check (max_devices >= 1),
+license_schema.sql |   constraint licenses_one_machine_single check (
+license_schema.sql |     device_limit_mode <> 'one_machine' or max_devices = 1
+license_schema.sql | create table public.profiles (
+license_schema.sql |   id          uuid        primary key references auth.users (id) on delete cascade,
+license_schema.sql |   license_id  uuid        references public.licenses (id) on delete set null,
+license_schema.sql |   constraint profiles_username_lowercase check (username = lower(username)),
+license_schema.sql |   constraint profiles_username_unique    unique (username)
+license_schema.sql | create index profiles_license_id_idx on public.profiles (license_id);
+license_schema.sql | create table public.devices (
+license_schema.sql |   id              uuid        primary key default gen_random_uuid(),
+license_schema.sql |   license_id      uuid        not null references public.licenses (id) on delete cascade,
+license_schema.sql |   installation_id text        not null,   -- id ổn định do client sinh (chrome.storage.local)
+license_schema.sql |   label           text,                   -- mô tả do người dùng/admin đặt
+license_schema.sql |   constraint devices_unique_per_license unique (license_id, installation_id)
+license_schema.sql | create index devices_license_id_idx on public.devices (license_id);
+license_schema.sql | create table public.sessions (
+license_schema.sql |   id             uuid        primary key default gen_random_uuid(),
+license_schema.sql |   license_id     uuid        not null references public.licenses (id) on delete cascade,
+license_schema.sql |   device_id      uuid        references public.devices (id) on delete cascade,
+license_schema.sql |   jti            text,                    -- id của Supabase JWT, để revoke theo token
+license_schema.sql | create index sessions_license_id_idx on public.sessions (license_id);
+license_schema.sql | create index sessions_device_id_idx  on public.sessions (device_id);
+license_schema.sql | create index sessions_active_idx on public.sessions (license_id)
+license_schema.sql | create unique index sessions_jti_unique on public.sessions (jti)
+license_schema.sql | create or replace function public.set_updated_at()
+license_schema.sql | returns trigger
+license_schema.sql | create or replace function public.handle_new_user()
+license_schema.sql | returns trigger
+license_rls.sql | alter table public.licenses enable row level security;
+license_rls.sql | alter table public.profiles enable row level security;
+license_rls.sql | alter table public.devices  enable row level security;
+license_rls.sql | alter table public.sessions enable row level security;
+license_rls.sql | create policy "profiles_select_own"
+enforcement.sql | create index if not exists sessions_device_active_idx
+enforcement.sql | create or replace function public.register_device(
+enforcement.sql |   p_installation_id text,
+enforcement.sql | ) returns public.devices
+enforcement.sql |   select max_devices into v_max_devices
+enforcement.sql |    for update;
+enforcement.sql |     raise exception 'license_not_found';
+enforcement.sql |      and installation_id = p_installation_id
+enforcement.sql |    for update;
+enforcement.sql |   select count(*) into v_active
+enforcement.sql |     raise exception 'device_limit_reached';
+enforcement.sql |   insert into public.devices (license_id, installation_id, label)
+enforcement.sql |   values (p_license_id, p_installation_id, p_label)
+enforcement.sql | create or replace function public.start_device_session(
+enforcement.sql | ) returns public.sessions
+enforcement.sql |     select * into v_session from public.sessions where jti = p_jti for update;
+enforcement.sql |      for update;
+enforcement.sql |       raise exception 'session_revoked';
+enforcement.sql |       raise exception 'session_expired';
+enforcement.sql | create or replace function public.refresh_device_session(
+enforcement.sql | ) returns public.sessions
+enforcement.sql |    for update;
+enforcement.sql |     raise exception 'device_not_found';
+enforcement.sql |     raise exception 'device_revoked';
+enforcement.sql |     select * into v_session from public.sessions where jti = p_jti for update;
+enforcement.sql |      for update;
+enforcement.sql |     raise exception 'session_not_found';
+enforcement.sql |     raise exception 'session_revoked';
+enforcement.sql |     raise exception 'session_expired';
+enforcement.sql | revoke execute on function public.register_device(uuid, text, text)                      from public, anon, authenticated;
+enforcement.sql | revoke execute on function public.start_device_session(uuid, uuid, text, boolean, interval, interval) from public, anon, authenticated;
+enforcement.sql | revoke execute on function public.refresh_device_session(uuid, text, interval, interval) from public, anon, authenticated;
+role.sql |   add constraint profiles_role_check check (role in ('user', 'admin'));
+dedupe_and_revoke.sql | create unique index if not exists sessions_one_active_per_device
+dedupe_and_revoke.sql | create or replace function public.start_device_session(
+dedupe_and_revoke.sql | ) returns public.sessions
+dedupe_and_revoke.sql |   perform 1 from public.devices where id = p_device_id for update;
+dedupe_and_revoke.sql |     raise exception 'device_not_found';
+dedupe_and_revoke.sql |     select * into v_session from public.sessions where jti = p_jti for update;
+dedupe_and_revoke.sql |      for update;
+dedupe_and_revoke.sql |       raise exception 'session_revoked';
+dedupe_and_revoke.sql |       raise exception 'session_expired';
+dedupe_and_revoke.sql | revoke execute on function public.start_device_session(uuid, uuid, text, boolean, interval, interval) from public, anon, authenticated;
+dedupe_and_revoke.sql | create or replace function public.revoke_current_session(
+dedupe_and_revoke.sql | ) returns integer
+dedupe_and_revoke.sql | revoke execute on function public.revoke_current_session(text, uuid) from public, anon, authenticated;
+dedupe_and_revoke.sql | create or replace function public.revoke_other_sessions(
+dedupe_and_revoke.sql | ) returns integer
+dedupe_and_revoke.sql | revoke execute on function public.revoke_other_sessions(uuid, text, uuid) from public, anon, authenticated;
+dedupe_and_revoke.sql | create or replace function public.revoke_single_session(
+dedupe_and_revoke.sql | ) returns integer
+dedupe_and_revoke.sql | revoke execute on function public.revoke_single_session(uuid, uuid, uuid) from public, anon, authenticated;
+dedupe_and_revoke.sql | create or replace function public.set_session_origin(
+dedupe_and_revoke.sql | ) returns void
+dedupe_and_revoke.sql | revoke execute on function public.set_session_origin(uuid, inet, text) from public, anon, authenticated;

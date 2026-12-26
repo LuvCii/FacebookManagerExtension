@@ -1,0 +1,16 @@
+import type { FacebookAccount } from "../types"
+
+export const mockFacebookAccounts: FacebookAccount[] = [
+  { id: "1", name: "Nguyễn Văn A", uid: "100012345678901", email: "nguyenvana@example.com", avatar: "NA", status: "active", pages: 12, businesses: 3, adAccounts: 8, lastSync: "2026-09-11 08:30", task: { status: "running", message: "Đang đăng nhập Facebook...", updatedAt: "2026-09-12 08:32" } },
+  { id: "2", name: "Trần Thị B", uid: "100012345678902", email: "tranthib@example.com", avatar: "TB", status: "active", pages: 9, businesses: 2, adAccounts: 6, lastSync: "2026-09-11 07:45", task: { status: "success", message: "Đã hoàn thành" } },
+  { id: "3", name: "Lê Văn C", uid: "100012345678903", email: "levanc@example.com", avatar: "LC", status: "restricted", pages: 7, businesses: 2, adAccounts: 4, lastSync: "2026-09-10 22:10", task: { status: "warning", message: "Đã hoàn thành nhưng có cảnh báo" } },
+  { id: "4", name: "Phạm Thị D", uid: "100012345678904", email: "phamthid@example.com", avatar: "PD", status: "active", pages: 8, businesses: 2, adAccounts: 5, lastSync: "2026-09-11 06:20", task: { status: "success", message: "Đã hoàn thành" } },
+  { id: "5", name: "Hoàng Văn E", uid: "100012345678905", email: "hoangvane@example.com", avatar: "HE", status: "inactive", pages: 4, businesses: 1, adAccounts: 2, lastSync: "2026-08-28 14:00", task: { status: "error", message: "Đăng nhập thất bại" } },
+  { id: "6", name: "Vũ Thị F", uid: "100012345678906", email: "vuthif@example.com", avatar: "VF", status: "active", pages: 6, businesses: 1, adAccounts: 3, lastSync: "2026-09-11 09:05", task: { status: "success", message: "Đã hoàn thành" } },
+  { id: "7", name: "Đặng Minh G", uid: "100012345678907", email: "dangminhg@example.com", avatar: "DG", status: "active", pages: 5, businesses: 1, adAccounts: 3, lastSync: "2026-09-10 18:40", task: { status: "running", message: "Đang lấy danh sách Page...", updatedAt: "2026-09-12 08:31" } },
+  { id: "8", name: "Bùi Thanh H", uid: "100012345678908", email: "buithanh@example.com", avatar: "BH", status: "restricted", pages: 3, businesses: 1, adAccounts: 1, lastSync: "2026-09-09 11:25", task: { status: "error", message: "Không thể kết nối tài khoản" } },
+  { id: "9", name: "Ngô Quốc I", uid: "100012345678909", email: "ngoquoci@example.com", avatar: "NI", status: "active", pages: 7, businesses: 2, adAccounts: 4, lastSync: "2026-09-11 05:55", task: { status: "success", message: "Đã hoàn thành" } },
+  { id: "10", name: "Đỗ Thu K", uid: "100012345678910", email: "dothuk@example.com", avatar: "DK", status: "active", pages: 4, businesses: 1, adAccounts: 2, lastSync: "2026-09-10 20:15", task: { status: "waiting", message: "Đang chờ xử lý..." } },
+  { id: "11", name: "Hồ Sỹ L", uid: "100012345678911", email: "hosyl@example.com", avatar: "HL", status: "inactive", pages: 2, businesses: 0, adAccounts: 1, lastSync: "2026-08-15 09:30", task: { status: "success", message: "Đã hoàn thành" } },
+  { id: "12", name: "Dương Mai M", uid: "100012345678912", email: "duongmaim@example.com", avatar: "DM", status: "active", pages: 6, businesses: 2, adAccounts: 3, lastSync: "2026-09-11 08:00", task: { status: "running", message: "Đang đồng bộ dữ liệu...", updatedAt: "2026-09-12 08:30" } },
+]

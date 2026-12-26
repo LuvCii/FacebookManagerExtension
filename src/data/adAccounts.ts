@@ -1,0 +1,18 @@
+import type { AdAccount } from "../types"
+
+export const mockAdAccounts: AdAccount[] = [
+  { id: "1", name: "Minh Anh - Main", accountId: "act_900112233", currency: "VND", amountSpent: 128500000, balance: 24000000, status: "active", businessId: "1", createdAt: "2023-07-01", task: { status: "success", message: "Đã hoàn thành" } },
+  { id: "2", name: "Eva - Campaign Q3", accountId: "act_900112234", currency: "VND", amountSpent: 86200000, balance: 12500000, status: "active", businessId: "2", createdAt: "2024-07-10", task: { status: "running", message: "Đang kiểm tra Ad Account...", updatedAt: "2026-09-12 08:31" } },
+  { id: "3", name: "SmartHome - Test", accountId: "act_900112235", currency: "USD", amountSpent: 4200, balance: 800, status: "pending", businessId: "3", createdAt: "2024-08-02", task: { status: "waiting", message: "Đang chờ xử lý..." } },
+  { id: "4", name: "Lana - Branding", accountId: "act_900112236", currency: "VND", amountSpent: 215400000, balance: 45000000, status: "active", businessId: "4", createdAt: "2023-05-18", task: { status: "success", message: "Đã hoàn thành" } },
+  { id: "5", name: "Hương Việt - Local", accountId: "act_900112237", currency: "VND", amountSpent: 32800000, balance: 0, status: "disabled", businessId: "5", createdAt: "2024-03-15", task: { status: "error", message: "Đăng nhập thất bại" } },
+  { id: "6", name: "Việt Travel - Seasonal", accountId: "act_900112238", currency: "VND", amountSpent: 64500000, balance: 8200000, status: "active", businessId: "6", createdAt: "2023-10-09", task: { status: "success", message: "Đã hoàn thành" } },
+  { id: "7", name: "EduPro - Tuyển sinh", accountId: "act_900112239", currency: "VND", amountSpent: 98700000, balance: 15600000, status: "active", businessId: "7", createdAt: "2024-06-01", task: { status: "running", message: "Đang đồng bộ dữ liệu...", updatedAt: "2026-09-12 08:30" } },
+  { id: "8", name: "TechZone - Launch", accountId: "act_900112240", currency: "USD", amountSpent: 18900, balance: 3400, status: "active", businessId: "8", createdAt: "2024-01-22", task: { status: "success", message: "Đã hoàn thành" } },
+  { id: "9", name: "VitaCare - Awareness", accountId: "act_900112241", currency: "VND", amountSpent: 41200000, balance: 6100000, status: "pending", businessId: "9", createdAt: "2024-02-20", task: { status: "warning", message: "Đã hoàn thành nhưng có cảnh báo" } },
+  { id: "10", name: "An Cư - Dự án mới", accountId: "act_900112242", currency: "VND", amountSpent: 22400000, balance: 0, status: "disabled", businessId: "10", createdAt: "2024-07-05", task: { status: "error", message: "Không thể kết nối Ad Account" } },
+  { id: "11", name: "AutoPlus - Showroom", accountId: "act_900112243", currency: "VND", amountSpent: 76800000, balance: 11300000, status: "active", businessId: "11", createdAt: "2024-04-12", task: { status: "success", message: "Đã hoàn thành" } },
+  { id: "12", name: "PetCare - Community", accountId: "act_900112244", currency: "VND", amountSpent: 53100000, balance: 9800000, status: "active", businessId: "12", createdAt: "2024-01-08", task: { status: "running", message: "Đang lấy số dư tài khoản...", updatedAt: "2026-09-12 08:29" } },
+  { id: "13", name: "Lana - Retargeting", accountId: "act_900112245", currency: "USD", amountSpent: 9600, balance: 2100, status: "active", businessId: "4", createdAt: "2024-05-14", task: { status: "success", message: "Đã hoàn thành" } },
+  { id: "14", name: "Minh Anh - Remarketing", accountId: "act_900112246", currency: "VND", amountSpent: 47300000, balance: 5400000, status: "active", businessId: "1", createdAt: "2024-08-19", task: { status: "waiting", message: "Đang chờ xử lý..." } },
+]

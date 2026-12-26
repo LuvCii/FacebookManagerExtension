@@ -1,0 +1,470 @@
+license_schema.sql | create extension if not exists pgcrypto;
+license_schema.sql | create type public.profile_status as enum ('active', 'disabled');
+license_schema.sql | create type public.license_status as enum ('active', 'disabled', 'expired', 'revoked');
+license_schema.sql | create type public.device_limit_mode as enum (
+license_schema.sql |   'one_machine',
+license_schema.sql |   'one_machine_multi_browser',
+license_schema.sql |   'one_session'
+license_schema.sql | );
+license_schema.sql | create table public.licenses (
+license_schema.sql |   id                uuid        primary key default gen_random_uuid(),
+license_schema.sql |   key               text        not null,
+license_schema.sql |   plan              text,
+license_schema.sql |   device_limit_mode public.device_limit_mode not null default 'one_machine',
+license_schema.sql |   max_devices       integer     not null default 1,
+license_schema.sql |   status            public.license_status    not null default 'active',
+license_schema.sql |   expires_at        timestamptz,                 -- null = không hết hạn
+license_schema.sql |   notes             text,
+license_schema.sql |   created_at        timestamptz not null default now(),
+license_schema.sql |   updated_at        timestamptz not null default now(),
+license_schema.sql |   constraint licenses_key_unique       unique (key),
+license_schema.sql |   constraint licenses_max_devices_pos  check (max_devices >= 1),
+license_schema.sql |   constraint licenses_one_machine_single check (
+license_schema.sql |     device_limit_mode <> 'one_machine' or max_devices = 1
+license_schema.sql |   )
+license_schema.sql | );
+license_schema.sql | comment on column public.licenses.key is
+license_schema.sql |   'Mã license cấp cho khách. KHÔNG trả về client qua RLS; chỉ Edge Function đọc.';
+license_schema.sql | create table public.profiles (
+license_schema.sql |   id          uuid        primary key references auth.users (id) on delete cascade,
+license_schema.sql |   username    text        not null,
+license_schema.sql |   license_id  uuid        references public.licenses (id) on delete set null,
+license_schema.sql |   status      public.profile_status not null default 'active',
+license_schema.sql |   created_at  timestamptz not null default now(),
+license_schema.sql |   updated_at  timestamptz not null default now(),
+license_schema.sql |   constraint profiles_username_lowercase check (username = lower(username)),
+license_schema.sql |   constraint profiles_username_unique    unique (username)
+license_schema.sql | );
+license_schema.sql | create index profiles_license_id_idx on public.profiles (license_id);
+license_schema.sql | create table public.devices (
+license_schema.sql |   id              uuid        primary key default gen_random_uuid(),
+license_schema.sql |   license_id      uuid        not null references public.licenses (id) on delete cascade,
+license_schema.sql |   installation_id text        not null,   -- id ổn định do client sinh (chrome.storage.local)
+license_schema.sql |   label           text,                   -- mô tả do người dùng/admin đặt
+license_schema.sql |   first_seen_at   timestamptz not null default now(),
+license_schema.sql |   last_seen_at    timestamptz not null default now(),
+license_schema.sql |   revoked         boolean     not null default false,
+license_schema.sql |   created_at      timestamptz not null default now(),
+license_schema.sql |   updated_at      timestamptz not null default now(),
+license_schema.sql |   constraint devices_unique_per_license unique (license_id, installation_id)
+license_schema.sql | );
+license_schema.sql | create index devices_license_id_idx on public.devices (license_id);
+license_schema.sql | create table public.sessions (
+license_schema.sql |   id             uuid        primary key default gen_random_uuid(),
+license_schema.sql |   license_id     uuid        not null references public.licenses (id) on delete cascade,
+license_schema.sql |   device_id      uuid        references public.devices (id) on delete cascade,
+license_schema.sql |   jti            text,                    -- id của Supabase JWT, để revoke theo token
+license_schema.sql |   ip             inet,
+license_schema.sql |   user_agent     text,
+license_schema.sql |   created_at     timestamptz not null default now(),
+license_schema.sql |   last_active_at timestamptz not null default now(),
+license_schema.sql |   expires_at     timestamptz,
+license_schema.sql |   revoked        boolean     not null default false
+license_schema.sql | );
+license_schema.sql | create index sessions_license_id_idx on public.sessions (license_id);
+license_schema.sql | create index sessions_device_id_idx  on public.sessions (device_id);
+license_schema.sql | create index sessions_active_idx on public.sessions (license_id)
+license_schema.sql |   where revoked = false;
+license_schema.sql | create unique index sessions_jti_unique on public.sessions (jti)
+license_schema.sql |   where jti is not null;
+license_schema.sql | create or replace function public.set_updated_at()
+license_schema.sql | returns trigger
+license_schema.sql | language plpgsql
+license_schema.sql | as $$
+license_schema.sql | begin
+license_schema.sql |   new.updated_at = now();
+license_schema.sql |   return new;
+license_schema.sql | end;
+license_schema.sql | $$;
+license_schema.sql | create trigger licenses_set_updated_at before update on public.licenses
+license_schema.sql |   for each row execute function public.set_updated_at();
+license_schema.sql | create trigger profiles_set_updated_at before update on public.profiles
+license_schema.sql |   for each row execute function public.set_updated_at();
+license_schema.sql | create trigger devices_set_updated_at  before update on public.devices
+license_schema.sql |   for each row execute function public.set_updated_at();
+license_schema.sql | create or replace function public.handle_new_user()
+license_schema.sql | returns trigger
+license_schema.sql | language plpgsql
+license_schema.sql | security definer
+license_schema.sql | set search_path = public
+license_schema.sql | as $$
+license_schema.sql | declare
+license_schema.sql |   v_username text;
+license_schema.sql | begin
+license_schema.sql |   v_username := lower(coalesce(new.raw_user_meta_data ->> 'username', ''));
+license_schema.sql |   if v_username = '' then
+license_schema.sql |     v_username := lower(split_part(new.email, '@', 1));
+license_schema.sql |   end if;
+license_schema.sql |   insert into public.profiles (id, username)
+license_schema.sql |   values (new.id, v_username)
+license_schema.sql |   on conflict (id) do nothing;
+license_schema.sql |   return new;
+license_schema.sql | end;
+license_schema.sql | $$;
+license_schema.sql | create trigger on_auth_user_created
+license_schema.sql |   after insert on auth.users
+license_schema.sql |   for each row execute function public.handle_new_user();
+license_rls.sql | alter table public.licenses enable row level security;
+license_rls.sql | alter table public.profiles enable row level security;
+license_rls.sql | alter table public.devices  enable row level security;
+license_rls.sql | alter table public.sessions enable row level security;
+license_rls.sql | create policy "profiles_select_own"
+license_rls.sql |   on public.profiles
+license_rls.sql |   for select
+license_rls.sql |   to authenticated
+license_rls.sql |   using (auth.uid() = id);
+enforcement.sql | create index if not exists sessions_device_active_idx
+enforcement.sql |   on public.sessions (device_id)
+enforcement.sql |   where revoked = false;
+enforcement.sql | create or replace function public.register_device(
+enforcement.sql |   p_license_id      uuid,
+enforcement.sql |   p_installation_id text,
+enforcement.sql |   p_label           text
+enforcement.sql | ) returns public.devices
+enforcement.sql | language plpgsql
+enforcement.sql | security definer
+enforcement.sql | set search_path = public
+enforcement.sql | as $$
+enforcement.sql | declare
+enforcement.sql |   v_max_devices integer;
+enforcement.sql |   v_device      public.devices%rowtype;
+enforcement.sql |   v_active      integer;
+enforcement.sql | begin
+enforcement.sql |   select max_devices into v_max_devices
+enforcement.sql |     from public.licenses
+enforcement.sql |    where id = p_license_id
+enforcement.sql |    for update;
+enforcement.sql |   if not found then
+enforcement.sql |     raise exception 'license_not_found';
+enforcement.sql |   end if;
+enforcement.sql |   select * into v_device
+enforcement.sql |     from public.devices
+enforcement.sql |    where license_id = p_license_id
+enforcement.sql |      and installation_id = p_installation_id
+enforcement.sql |    for update;
+enforcement.sql |   if found then
+enforcement.sql |     update public.devices
+enforcement.sql |        set last_seen_at = now()
+enforcement.sql |      where id = v_device.id
+enforcement.sql |      returning * into v_device;
+enforcement.sql |     return v_device;
+enforcement.sql |   end if;
+enforcement.sql |   select count(*) into v_active
+enforcement.sql |     from public.devices
+enforcement.sql |    where license_id = p_license_id
+enforcement.sql |      and revoked = false;
+enforcement.sql |   if v_active >= v_max_devices then
+enforcement.sql |     raise exception 'device_limit_reached';
+enforcement.sql |   end if;
+enforcement.sql |   insert into public.devices (license_id, installation_id, label)
+enforcement.sql |   values (p_license_id, p_installation_id, p_label)
+enforcement.sql |   returning * into v_device;
+enforcement.sql |   return v_device;
+enforcement.sql | end;
+enforcement.sql | $$;
+enforcement.sql | create or replace function public.start_device_session(
+enforcement.sql |   p_license_id     uuid,
+enforcement.sql |   p_device_id      uuid,
+enforcement.sql |   p_jti            text,
+enforcement.sql |   p_one_session    boolean,
+enforcement.sql |   p_ttl            interval,
+enforcement.sql |   p_absolute_max   interval
+enforcement.sql | ) returns public.sessions
+enforcement.sql | language plpgsql
+enforcement.sql | security definer
+enforcement.sql | set search_path = public
+enforcement.sql | as $$
+enforcement.sql | declare
+enforcement.sql |   v_session public.sessions%rowtype;
+enforcement.sql |   v_expires timestamptz;
+enforcement.sql | begin
+enforcement.sql |   if p_jti is not null then
+enforcement.sql |     select * into v_session from public.sessions where jti = p_jti for update;
+enforcement.sql |   else
+enforcement.sql |     select * into v_session
+enforcement.sql |       from public.sessions
+enforcement.sql |      where device_id = p_device_id
+enforcement.sql |        and revoked = false
+enforcement.sql |      order by created_at desc
+enforcement.sql |      limit 1
+enforcement.sql |      for update;
+enforcement.sql |   end if;
+enforcement.sql |   if found then
+enforcement.sql |     if v_session.revoked then
+enforcement.sql |       raise exception 'session_revoked';
+enforcement.sql |     end if;
+enforcement.sql |     v_expires := least(now() + p_ttl, v_session.created_at + p_absolute_max);
+enforcement.sql |     if v_expires <= now() then
+enforcement.sql |       update public.sessions set revoked = true where id = v_session.id;
+enforcement.sql |       raise exception 'session_expired';
+enforcement.sql |     end if;
+enforcement.sql |     update public.sessions
+enforcement.sql |        set last_active_at = now(),
+enforcement.sql |            device_id      = p_device_id,
+enforcement.sql |            expires_at     = v_expires
+enforcement.sql |      where id = v_session.id
+enforcement.sql |      returning * into v_session;
+enforcement.sql |   else
+enforcement.sql |     insert into public.sessions (license_id, device_id, jti, expires_at)
+enforcement.sql |     values (
+enforcement.sql |       p_license_id,
+enforcement.sql |       p_device_id,
+enforcement.sql |       p_jti,
+enforcement.sql |       least(now() + p_ttl, now() + p_absolute_max)
+enforcement.sql |     )
+enforcement.sql |     returning * into v_session;
+enforcement.sql |   end if;
+enforcement.sql |   if p_one_session then
+enforcement.sql |     update public.sessions
+enforcement.sql |        set revoked = true
+enforcement.sql |      where license_id = p_license_id
+enforcement.sql |        and revoked = false
+enforcement.sql |        and id <> v_session.id;
+enforcement.sql |   end if;
+enforcement.sql |   return v_session;
+enforcement.sql | end;
+enforcement.sql | $$;
+enforcement.sql | create or replace function public.refresh_device_session(
+enforcement.sql |   p_device_id    uuid,
+enforcement.sql |   p_jti          text,
+enforcement.sql |   p_ttl          interval,
+enforcement.sql |   p_absolute_max interval
+enforcement.sql | ) returns public.sessions
+enforcement.sql | language plpgsql
+enforcement.sql | security definer
+enforcement.sql | set search_path = public
+enforcement.sql | as $$
+enforcement.sql | declare
+enforcement.sql |   v_session public.sessions%rowtype;
+enforcement.sql |   v_expires timestamptz;
+enforcement.sql |   v_device_revoked boolean;
+enforcement.sql | begin
+enforcement.sql |   select revoked into v_device_revoked
+enforcement.sql |     from public.devices
+enforcement.sql |    where id = p_device_id
+enforcement.sql |    for update;
+enforcement.sql |   if not found then
+enforcement.sql |     raise exception 'device_not_found';
+enforcement.sql |   end if;
+enforcement.sql |   if v_device_revoked then
+enforcement.sql |     raise exception 'device_revoked';
+enforcement.sql |   end if;
+enforcement.sql |   if p_jti is not null then
+enforcement.sql |     select * into v_session from public.sessions where jti = p_jti for update;
+enforcement.sql |   else
+enforcement.sql |     select * into v_session
+enforcement.sql |       from public.sessions
+enforcement.sql |      where device_id = p_device_id
+enforcement.sql |        and revoked = false
+enforcement.sql |      order by created_at desc
+enforcement.sql |      limit 1
+enforcement.sql |      for update;
+enforcement.sql |   end if;
+enforcement.sql |   if not found then
+enforcement.sql |     raise exception 'session_not_found';
+enforcement.sql |   end if;
+enforcement.sql |   if v_session.revoked then
+enforcement.sql |     raise exception 'session_revoked';
+enforcement.sql |   end if;
+enforcement.sql |   v_expires := least(now() + p_ttl, v_session.created_at + p_absolute_max);
+enforcement.sql |   if v_expires <= now() then
+enforcement.sql |     update public.sessions set revoked = true where id = v_session.id;
+enforcement.sql |     raise exception 'session_expired';
+enforcement.sql |   end if;
+enforcement.sql |   update public.sessions
+enforcement.sql |      set last_active_at = now(),
+enforcement.sql |          expires_at     = v_expires
+enforcement.sql |    where id = v_session.id
+enforcement.sql |    returning * into v_session;
+enforcement.sql |   return v_session;
+enforcement.sql | end;
+enforcement.sql | $$;
+enforcement.sql | revoke execute on function public.register_device(uuid, text, text)                      from public, anon, authenticated;
+enforcement.sql | revoke execute on function public.start_device_session(uuid, uuid, text, boolean, interval, interval) from public, anon, authenticated;
+enforcement.sql | revoke execute on function public.refresh_device_session(uuid, text, interval, interval) from public, anon, authenticated;
+role.sql | alter table public.profiles
+role.sql |   add column if not exists role text not null default 'user';
+role.sql | alter table public.profiles
+role.sql |   drop constraint if exists profiles_role_check;
+role.sql | alter table public.profiles
+role.sql |   add constraint profiles_role_check check (role in ('user', 'admin'));
+dedupe_and_revoke.sql | update public.sessions set revoked = true
+dedupe_and_revoke.sql |  where revoked = false
+dedupe_and_revoke.sql |    and expires_at is not null
+dedupe_and_revoke.sql |    and expires_at <= now();
+dedupe_and_revoke.sql | with ranked as (
+dedupe_and_revoke.sql |   select id, row_number() over (
+dedupe_and_revoke.sql |            partition by device_id
+dedupe_and_revoke.sql |            order by last_active_at desc, created_at desc, id desc) as rn
+dedupe_and_revoke.sql |     from public.sessions
+dedupe_and_revoke.sql |    where revoked = false and device_id is not null
+dedupe_and_revoke.sql | )
+dedupe_and_revoke.sql | update public.sessions s set revoked = true
+dedupe_and_revoke.sql |   from ranked r
+dedupe_and_revoke.sql |  where s.id = r.id and r.rn > 1;
+dedupe_and_revoke.sql | create unique index if not exists sessions_one_active_per_device
+dedupe_and_revoke.sql |   on public.sessions (device_id)
+dedupe_and_revoke.sql |   where revoked = false and device_id is not null;
+dedupe_and_revoke.sql | create or replace function public.start_device_session(
+dedupe_and_revoke.sql |   p_license_id     uuid,
+dedupe_and_revoke.sql |   p_device_id      uuid,
+dedupe_and_revoke.sql |   p_jti            text,
+dedupe_and_revoke.sql |   p_one_session    boolean,
+dedupe_and_revoke.sql |   p_ttl            interval,
+dedupe_and_revoke.sql |   p_absolute_max   interval
+dedupe_and_revoke.sql | ) returns public.sessions
+dedupe_and_revoke.sql | language plpgsql
+dedupe_and_revoke.sql | security definer
+dedupe_and_revoke.sql | set search_path = public
+dedupe_and_revoke.sql | as $$
+dedupe_and_revoke.sql | declare
+dedupe_and_revoke.sql |   v_session public.sessions%rowtype;
+dedupe_and_revoke.sql |   v_expires timestamptz;
+dedupe_and_revoke.sql | begin
+dedupe_and_revoke.sql |   perform 1 from public.devices where id = p_device_id for update;
+dedupe_and_revoke.sql |   if not found then
+dedupe_and_revoke.sql |     raise exception 'device_not_found';
+dedupe_and_revoke.sql |   end if;
+dedupe_and_revoke.sql |   if p_jti is not null then
+dedupe_and_revoke.sql |     select * into v_session from public.sessions where jti = p_jti for update;
+dedupe_and_revoke.sql |   else
+dedupe_and_revoke.sql |     select * into v_session
+dedupe_and_revoke.sql |       from public.sessions
+dedupe_and_revoke.sql |      where device_id = p_device_id
+dedupe_and_revoke.sql |        and revoked = false
+dedupe_and_revoke.sql |      order by created_at desc
+dedupe_and_revoke.sql |      limit 1
+dedupe_and_revoke.sql |      for update;
+dedupe_and_revoke.sql |   end if;
+dedupe_and_revoke.sql |   if found then
+dedupe_and_revoke.sql |     if v_session.revoked then
+dedupe_and_revoke.sql |       raise exception 'session_revoked';
+dedupe_and_revoke.sql |     end if;
+dedupe_and_revoke.sql |     v_expires := least(now() + p_ttl, v_session.created_at + p_absolute_max);
+dedupe_and_revoke.sql |     if v_expires <= now() then
+dedupe_and_revoke.sql |       update public.sessions set revoked = true where id = v_session.id;
+dedupe_and_revoke.sql |       raise exception 'session_expired';
+dedupe_and_revoke.sql |     end if;
+dedupe_and_revoke.sql |     update public.sessions
+dedupe_and_revoke.sql |        set revoked = true
+dedupe_and_revoke.sql |      where device_id = p_device_id
+dedupe_and_revoke.sql |        and revoked = false
+dedupe_and_revoke.sql |        and id <> v_session.id;
+dedupe_and_revoke.sql |     update public.sessions
+dedupe_and_revoke.sql |        set last_active_at = now(),
+dedupe_and_revoke.sql |            device_id      = p_device_id,
+dedupe_and_revoke.sql |            expires_at     = v_expires
+dedupe_and_revoke.sql |      where id = v_session.id
+dedupe_and_revoke.sql |      returning * into v_session;
+dedupe_and_revoke.sql |   else
+dedupe_and_revoke.sql |     update public.sessions
+dedupe_and_revoke.sql |        set revoked = true
+dedupe_and_revoke.sql |      where device_id = p_device_id
+dedupe_and_revoke.sql |        and revoked = false;
+dedupe_and_revoke.sql |     insert into public.sessions (license_id, device_id, jti, expires_at)
+dedupe_and_revoke.sql |     values (
+dedupe_and_revoke.sql |       p_license_id,
+dedupe_and_revoke.sql |       p_device_id,
+dedupe_and_revoke.sql |       p_jti,
+dedupe_and_revoke.sql |       least(now() + p_ttl, now() + p_absolute_max)
+dedupe_and_revoke.sql |     )
+dedupe_and_revoke.sql |     returning * into v_session;
+dedupe_and_revoke.sql |   end if;
+dedupe_and_revoke.sql |   if p_one_session then
+dedupe_and_revoke.sql |     update public.sessions
+dedupe_and_revoke.sql |        set revoked = true
+dedupe_and_revoke.sql |      where license_id = p_license_id
+dedupe_and_revoke.sql |        and revoked = false
+dedupe_and_revoke.sql |        and id <> v_session.id;
+dedupe_and_revoke.sql |   end if;
+dedupe_and_revoke.sql |   return v_session;
+dedupe_and_revoke.sql | end;
+dedupe_and_revoke.sql | $$;
+dedupe_and_revoke.sql | revoke execute on function public.start_device_session(uuid, uuid, text, boolean, interval, interval) from public, anon, authenticated;
+dedupe_and_revoke.sql | create or replace function public.revoke_current_session(
+dedupe_and_revoke.sql |   p_jti       text,
+dedupe_and_revoke.sql |   p_device_id uuid default null
+dedupe_and_revoke.sql | ) returns integer
+dedupe_and_revoke.sql | language plpgsql
+dedupe_and_revoke.sql | security definer
+dedupe_and_revoke.sql | set search_path = public
+dedupe_and_revoke.sql | as $$
+dedupe_and_revoke.sql | declare
+dedupe_and_revoke.sql |   v_count integer := 0;
+dedupe_and_revoke.sql | begin
+dedupe_and_revoke.sql |   if p_jti is not null then
+dedupe_and_revoke.sql |     update public.sessions set revoked = true
+dedupe_and_revoke.sql |      where jti = p_jti and revoked = false;
+dedupe_and_revoke.sql |     get diagnostics v_count = row_count;
+dedupe_and_revoke.sql |     if v_count > 0 then return v_count; end if;
+dedupe_and_revoke.sql |   end if;
+dedupe_and_revoke.sql |   if p_device_id is not null then
+dedupe_and_revoke.sql |     update public.sessions set revoked = true
+dedupe_and_revoke.sql |      where device_id = p_device_id and revoked = false;
+dedupe_and_revoke.sql |     get diagnostics v_count = row_count;
+dedupe_and_revoke.sql |   end if;
+dedupe_and_revoke.sql |   return v_count;
+dedupe_and_revoke.sql | end;
+dedupe_and_revoke.sql | $$;
+dedupe_and_revoke.sql | revoke execute on function public.revoke_current_session(text, uuid) from public, anon, authenticated;
+dedupe_and_revoke.sql | create or replace function public.revoke_other_sessions(
+dedupe_and_revoke.sql |   p_license_id uuid,
+dedupe_and_revoke.sql |   p_keep_jti   text default null,
+dedupe_and_revoke.sql |   p_keep_device_id uuid default null
+dedupe_and_revoke.sql | ) returns integer
+dedupe_and_revoke.sql | language plpgsql
+dedupe_and_revoke.sql | security definer
+dedupe_and_revoke.sql | set search_path = public
+dedupe_and_revoke.sql | as $$
+dedupe_and_revoke.sql | declare
+dedupe_and_revoke.sql |   v_count integer := 0;
+dedupe_and_revoke.sql | begin
+dedupe_and_revoke.sql |   update public.sessions set revoked = true
+dedupe_and_revoke.sql |    where license_id = p_license_id
+dedupe_and_revoke.sql |      and revoked = false
+dedupe_and_revoke.sql |      and (p_keep_jti is null or coalesce(jti, '') <> p_keep_jti)
+dedupe_and_revoke.sql |      and (p_keep_device_id is null or device_id is distinct from p_keep_device_id);
+dedupe_and_revoke.sql |   get diagnostics v_count = row_count;
+dedupe_and_revoke.sql |   return v_count;
+dedupe_and_revoke.sql | end;
+dedupe_and_revoke.sql | $$;
+dedupe_and_revoke.sql | revoke execute on function public.revoke_other_sessions(uuid, text, uuid) from public, anon, authenticated;
+dedupe_and_revoke.sql | create or replace function public.revoke_single_session(
+dedupe_and_revoke.sql |   p_license_id     uuid,
+dedupe_and_revoke.sql |   p_session_id     uuid,
+dedupe_and_revoke.sql |   p_keep_device_id uuid default null
+dedupe_and_revoke.sql | ) returns integer
+dedupe_and_revoke.sql | language plpgsql
+dedupe_and_revoke.sql | security definer
+dedupe_and_revoke.sql | set search_path = public
+dedupe_and_revoke.sql | as $$
+dedupe_and_revoke.sql | declare
+dedupe_and_revoke.sql |   v_count integer := 0;
+dedupe_and_revoke.sql | begin
+dedupe_and_revoke.sql |   update public.sessions set revoked = true
+dedupe_and_revoke.sql |    where id = p_session_id
+dedupe_and_revoke.sql |      and license_id = p_license_id
+dedupe_and_revoke.sql |      and revoked = false
+dedupe_and_revoke.sql |      and (p_keep_device_id is null or device_id is distinct from p_keep_device_id);
+dedupe_and_revoke.sql |   get diagnostics v_count = row_count;
+dedupe_and_revoke.sql |   return v_count;
+dedupe_and_revoke.sql | end;
+dedupe_and_revoke.sql | $$;
+dedupe_and_revoke.sql | revoke execute on function public.revoke_single_session(uuid, uuid, uuid) from public, anon, authenticated;
+dedupe_and_revoke.sql | create or replace function public.set_session_origin(
+dedupe_and_revoke.sql |   p_session_id uuid,
+dedupe_and_revoke.sql |   p_ip         inet,
+dedupe_and_revoke.sql |   p_user_agent text
+dedupe_and_revoke.sql | ) returns void
+dedupe_and_revoke.sql | language plpgsql
+dedupe_and_revoke.sql | security definer
+dedupe_and_revoke.sql | set search_path = public
+dedupe_and_revoke.sql | as $$
+dedupe_and_revoke.sql | begin
+dedupe_and_revoke.sql |   update public.sessions
+dedupe_and_revoke.sql |      set ip         = coalesce(ip, p_ip),
+dedupe_and_revoke.sql |          user_agent = coalesce(user_agent, p_user_agent)
+dedupe_and_revoke.sql |    where id = p_session_id;
+dedupe_and_revoke.sql | end;
+dedupe_and_revoke.sql | $$;
+dedupe_and_revoke.sql | revoke execute on function public.set_session_origin(uuid, inet, text) from public, anon, authenticated;

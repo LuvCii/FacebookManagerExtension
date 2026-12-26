@@ -1,0 +1,176 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+  --app-bg: #f5f7fb;
+  --surface: #ffffff;
+  --sidebar-bg: #ffffff;
+  --border: #e6e9f0;
+  --text: #0f172a;
+  --text-muted: #64748b;
+  --text-faint: #94a3b8;
+  --primary: #2563eb;
+  --primary-hover: #1d4ed8;
+  --primary-soft: #eff6ff;
+  --success: #16a34a;
+  --success-soft: #f0fdf4;
+  --danger: #dc2626;
+  --danger-soft: #fef2f2;
+  --warning: #d97706;
+  --warning-soft: #fffbeb;
+  --violet: #7c3aed;
+  --violet-soft: #f5f3ff;
+  --ring: #bfdbfe;
+  --shadow-card: 0 1px 2px rgb(15 23 42 / 0.05);
+  --shadow-pop: 0 8px 24px rgb(15 23 42 / 0.12);
+  color-scheme: light;
+}
+
+.dark {
+  --app-bg: #0f1218;
+  --surface: #181c25;
+  --sidebar-bg: #14171f;
+  --border: #272c39;
+  --text: #e5e9f0;
+  --text-muted: #94a3b8;
+  --text-faint: #64748b;
+  --primary: #3b82f6;
+  --primary-hover: #60a5fa;
+  --primary-soft: rgb(59 130 246 / 0.12);
+  --success: #4ade80;
+  --success-soft: rgb(74 222 128 / 0.12);
+  --danger: #f87171;
+  --danger-soft: rgb(248 113 113 / 0.12);
+  --warning: #fbbf24;
+  --warning-soft: rgb(251 191 36 / 0.12);
+  --violet: #a78bfa;
+  --violet-soft: rgb(167 139 250 / 0.12);
+  --ring: #1e40af;
+  --shadow-card: 0 1px 2px rgb(0 0 0 / 0.3);
+  --shadow-pop: 0 8px 24px rgb(0 0 0 / 0.5);
+  color-scheme: dark;
+}
+
+@theme inline {
+  --color-app: var(--app-bg);
+  --color-surface: var(--surface);
+  --color-sidebar: var(--sidebar-bg);
+  --color-line: var(--border);
+  --color-foreground: var(--text);
+  --color-muted: var(--text-muted);
+  --color-faint: var(--text-faint);
+  --color-primary: var(--primary);
+  --color-primary-hover: var(--primary-hover);
+  --color-primary-soft: var(--primary-soft);
+  --color-success: var(--success);
+  --color-success-soft: var(--success-soft);
+  --color-danger: var(--danger);
+  --color-danger-soft: var(--danger-soft);
+  --color-warning: var(--warning);
+  --color-warning-soft: var(--warning-soft);
+  --color-violet: var(--violet);
+  --color-violet-soft: var(--violet-soft);
+  --shadow-card: var(--shadow-card);
+  --shadow-pop: var(--shadow-pop);
+  --radius-card: 14px;
+}
+
+body {
+  margin: 0;
+  background: var(--app-bg);
+  color: var(--text);
+  font-family:
+    "Inter",
+    system-ui,
+    "Segoe UI",
+    Roboto,
+    sans-serif;
+  font-size: 14px;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+::selection {
+  background: var(--primary-soft);
+}
+
+/* ============================================================
+   BƯỚC 7C — Login: background blobs, floating stickers, CTA.
+   Chỉ là CSS trang trí; không ảnh hưởng logic/luồng auth.
+   ============================================================ */
+
+/* Gradient blobs — chuyển động rất chậm, opacity thấp */
+@keyframes blob-float {
+  0%, 100% { transform: translate3d(0, 0, 0) scale(1); }
+  33%      { transform: translate3d(3vw, -2vh, 0) scale(1.06); }
+  66%      { transform: translate3d(-2vw, 2vh, 0) scale(0.97); }
+}
+@keyframes blob-float-alt {
+  0%, 100% { transform: translate3d(0, 0, 0) scale(1); }
+  50%      { transform: translate3d(-3vw, 3vh, 0) scale(1.08); }
+}
+.login-blob {
+  animation-name: blob-float;
+  animation-timing-function: ease-in-out;
+  animation-iteration-count: infinite;
+  will-change: transform;
+}
+.login-blob--alt { animation-name: blob-float-alt; }
+
+/* Floating sticker: bay từ ngoài viewport vào (rotate + fade).
+   Vị trí/scale/opacity là CSS biến số set inline — random theo từng sticker,
+   nên mỗi lần xuất hiện một khác. Chỉ animate transform + opacity (không reflow). */
+@keyframes sticker-fly {
+  0%   { transform: translate3d(var(--sx), var(--sy), 0) rotate(var(--r0)) scale(var(--sc)); opacity: 0; }
+  12%  { opacity: var(--op); }
+  88%  { opacity: var(--op); }
+  100% { transform: translate3d(var(--ex), var(--ey), 0) rotate(var(--r1)) scale(var(--sc)); opacity: 0; }
+}
+/* Tinh linh / sparkle: float + wobble nhẹ tại chỗ rồi tan biến */
+@keyframes sticker-drift {
+  0%   { transform: translate3d(var(--sx), var(--sy), 0) rotate(var(--r0)) scale(var(--sc)); opacity: 0; }
+  25%  { opacity: var(--op); }
+  50%  { transform: translate3d(calc(var(--sx) + var(--dx)), calc(var(--sy) - 3vh), 0) rotate(var(--r1)) scale(calc(var(--sc) * 1.06)); }
+  75%  { opacity: var(--op); }
+  100% { transform: translate3d(var(--sx), var(--sy), 0) rotate(var(--r0)) scale(var(--sc)); opacity: 0; }
+}
+.login-sticker {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: block;
+  will-change: transform, opacity;
+}
+
+/* Nút đăng nhập: hover lift + press. Đặt sau @import "tailwindcss"
+   nên override được transition-colors mặc định của <Button>. */
+.login-cta {
+  transition:
+    background-color 0.2s ease,
+    box-shadow 0.2s ease,
+    transform 0.12s ease;
+}
+.login-cta:hover:not(:disabled) { box-shadow: 0 12px 30px rgb(37 99 235 / 0.28); }
+.login-cta:active:not(:disabled) { transform: translateY(1px) scale(0.99); }
+
+/* Hộp lỗi: shake nhẹ một lượt mỗi lần báo lỗi */
+@keyframes login-shake {
+  0%, 100% { transform: translateX(0); }
+  20% { transform: translateX(-4px); }
+  40% { transform: translateX(4px); }
+  60% { transform: translateX(-2px); }
+  80% { transform: translateX(2px); }
+}
+.login-shake { animation: login-shake 0.36s ease; }
+
+/* Accessibility: tôn trọng prefers-reduced-motion — tắt animation trang trí,
+   giữ nguyên giao diện & chức năng đăng nhập. */
+@media (prefers-reduced-motion: reduce) {
+  .login-blob,
+  .login-sticker,
+  .login-shake { animation: none !important; }
+  .login-cta { transition: background-color 0.2s ease; }
+  .login-cta:active:not(:disabled) { transform: none; }
+}
